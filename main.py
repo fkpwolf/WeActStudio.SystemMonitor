@@ -46,16 +46,26 @@ try:
     from PIL import Image
     from tkinter import messagebox
     import tkinter as tk
-    from pynput import keyboard, mouse
+    
+    # Try to import pynput for keyboard/mouse activity detection
+    # If it fails (e.g., when running as systemd service without X display), disable the feature
+    PYNPUT_AVAILABLE = False
+    try:
+        from pynput import keyboard, mouse
+        PYNPUT_AVAILABLE = True
+    except Exception as e:
+        print(f"[WARNING] pynput not available: {e}")
+        print("[WARNING] Display auto-off based on keyboard/mouse activity will be disabled")
+    
     if platform.system() == 'Windows':
         import win32api
         import win32con
         import win32gui
 
-    try:
-        import pystray
-    except:
-        pass
+    #try:
+        #import pystray
+    #except:
+        #pass
 except:
     print("[ERROR] Python dependencies not installed.")
     try:
@@ -74,7 +84,7 @@ if utils.app_is_running(LOCKFILE):
     print("Error: Another instance of the program is already running.")
     title = _("WeAct Studio System Monitor") + " " + utils.get_version()
     message = _("Error: Another instance of the program is already running.")
-    utils.show_messagebox(message=message,title=title,delay=3000)
+    #utils.show_messagebox(message=message,title=title,delay=3000)
     time.sleep(3)
     try:
         sys.exit(0)
@@ -93,7 +103,7 @@ def app_exit():
         os._exit(0)
 
 # Show Start Frame
-msg_close_handler = utils.show_messagebox(message=_("Starting ..."),title=_('WeAct Studio System Monitor') + " " + utils.get_version(),delay=0)
+#msg_close_handler = utils.show_messagebox(message=_("Starting ..."),title=_('WeAct Studio System Monitor') + " " + utils.get_version(),delay=0)
 
 from library.log import logger
 import library.scheduler as scheduler
@@ -103,7 +113,7 @@ from library.display import get_config_display_brightness
 
 # Start ...
 
-if get_config_display_free_off() == True:
+if get_config_display_free_off() == True and PYNPUT_AVAILABLE:
     display_free_off_tick = 0
     IDLE_THRESHOLD = 180  
     activity = True
@@ -138,6 +148,8 @@ if get_config_display_free_off() == True:
     keyboard_listener.start()
     mouse_listener.start()
     logger.info('display free off enabled')
+elif get_config_display_free_off() == True and not PYNPUT_AVAILABLE:
+    logger.warning('display free off is enabled in config but pynput is not available - feature disabled')
 
 # Apply system locale to this program
 locale.setlocale(locale.LC_ALL, '')
@@ -172,7 +184,7 @@ def clean(tray_icon=None):
 
 def stop():
     global keyboard_listener,mouse_listener
-    if get_config_display_free_off() == True:
+    if get_config_display_free_off() == True and PYNPUT_AVAILABLE:
         keyboard_listener.stop()  
         time.sleep(0.1)
         keyboard_listener.join(timeout=0.5)
@@ -184,7 +196,7 @@ def stop():
     app_exit()
 
 def clean_stop(tray_icon=None):
-    utils.show_messagebox(message=_('Exit') + " ...",title=_('WeAct Studio System Monitor') + " " + utils.get_version(),delay=5000)
+    #utils.show_messagebox(message=_('Exit') + " ...",title=_('WeAct Studio System Monitor') + " " + utils.get_version(),delay=5000)
     time.sleep(0.5)
     clean(tray_icon)
     stop()
@@ -369,11 +381,11 @@ except Exception as e:
     start_configure()
     clean_stop(tray_icon)
 
-close_windowtoast = utils.WindowToast(_('WeAct Studio System Monitor') + " " + utils.get_version(),_("The icon has been displayed in the tray. Click the icon to open the configuration."),icon=Path(__file__).parent / "res" / "icons" / "logo.png")
-msg_close_handler()
-if close_windowtoast:
-    time.sleep(5)
-    close_windowtoast()
+#close_windowtoast = utils.WindowToast(_('WeAct Studio System Monitor') + " " + utils.get_version(),_("The icon has been displayed in the tray. Click the icon to open the configuration."),icon=Path(__file__).parent / "res" / "icons" / "logo.png")
+#msg_close_handler()
+#if close_windowtoast:
+#    time.sleep(5)
+#    close_windowtoast()
 if tray_icon and platform.system() == "Darwin":  # macOS-specific
     from AppKit import NSBundle, NSApp, NSApplicationActivationPolicyProhibited
 
@@ -540,3 +552,138 @@ elif platform.system() == "Windows":  # Windows-specific
 
     except Exception as e:
         logger.error("Exception while creating event window: %s" % str(e))
+
+else:  # Linux and other POSIX systems
+    logger.info("Running on Linux/POSIX system")
+    
+    # For Linux: detect suspend/resume using D-Bus events
+    resume_requested = False
+    dbus_listener_thread = None
+    
+    def on_prepare_for_sleep(sleeping):
+        """D-Bus callback for systemd PrepareForSleep signal"""
+        global resume_requested
+        if sleeping:
+            logger.info("System is going to sleep, display will turn off")
+            display.turn_off()
+            scheduler.STOPPING = True
+        else:
+            logger.info("System resumed from sleep, display reinitialization requested")
+            resume_requested = True
+    
+    def setup_dbus_listener():
+        """Setup D-Bus listener for systemd sleep/resume events"""
+        try:
+            from dbus.mainloop.glib import DBusGMainLoop
+            import dbus
+            from gi.repository import GLib
+            import threading
+            
+            DBusGMainLoop(set_as_default=True)
+            bus = dbus.SystemBus()
+            
+            # Subscribe to PrepareForSleep signal from systemd-logind
+            bus.add_signal_receiver(
+                on_prepare_for_sleep,
+                signal_name='PrepareForSleep',
+                dbus_interface='org.freedesktop.login1.Manager',
+                bus_name='org.freedesktop.login1',
+                path='/org/freedesktop/login1'
+            )
+            
+            logger.info("D-Bus listener setup successful, monitoring suspend/resume events")
+            
+            # Run GLib main loop in separate thread
+            loop = GLib.MainLoop()
+            
+            def run_loop():
+                loop.run()
+            
+            listener_thread = threading.Thread(target=run_loop, daemon=True)
+            listener_thread.start()
+            return True
+            
+        except ImportError as e:
+            logger.warning(f"D-Bus libraries not available ({e}). Suspend/resume detection disabled.")
+            logger.info("To enable: install python3-dbus and python3-gi packages")
+            return False
+        except Exception as e:
+            logger.warning(f"Could not setup D-Bus listener: {e}")
+            return False
+
+    # Try to setup D-Bus event listener
+    dbus_available = setup_dbus_listener()
+
+    tick = 0
+    step = 0
+    retry_connect_count = 0
+    
+    while True:
+        # Check if resume was requested via D-Bus event
+        if resume_requested:
+            logger.info("Processing resume event, reinitializing display")
+            resume_requested = False
+            try:
+                display.lcd.lcd_serial.close()
+            except:
+                pass
+            app_clean()
+            logger.info("Restarting main.py process...")
+            # Restart the Python process with the same arguments
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+
+        if not display.is_LcdSimulated:
+            tick = tick + 1
+            if step == 0:
+                if tick > 4:
+                    tick = 0
+                    if display.lcd.lcd_serial.is_open == False:
+                        scheduler.STOPPING = True
+                        logger.debug('scheduler stopping')
+                        step = 1
+            elif step == 1:
+                if scheduler.is_queue_empty() or tick > 10:
+                    tick = 0
+                    step = 2
+            elif step == 2:
+                if tick > 6:
+                    tick = 0
+                    try:
+                        display.lcd.lcd_serial.open()
+                        logger.debug('Re-open Serial Successful')
+                        step = 3
+                    except Exception as e:
+                        retry_connect_count = retry_connect_count + 1
+                        logger.debug('Re-open Serial Fail')
+                        if retry_connect_count >= 20:
+                            logger.error(f'Re-open Serial Fail Count {retry_connect_count}')
+                            clean_stop(tray_icon)
+            elif step == 3:
+                logger.debug('Re-init Display')
+                try:
+                    display.lcd.lcd_serial.close()
+                except:
+                    pass
+                app_clean()
+                logger.info("Restarting main.py process...")
+                # Restart the Python process with the same arguments
+                os.execv(sys.executable, [sys.executable] + sys.argv)
+
+            if get_config_display_free_off() == True:
+                display_free_off_tick = display_free_off_tick + 1
+                if activity == False:
+                    if display_free_off_tick > IDLE_THRESHOLD * 2:
+                        display_free_off_tick = 0
+                        if display_off == False:
+                            display.lcd.SetBrightness(0)
+                            logger.info('display off')
+                            display_off = True
+                else:
+                    activity = False
+                    display_free_off_tick = 0
+                    if display_off == True:
+                        display.lcd.SetBrightness(get_config_display_brightness())
+                        logger.info('display on')
+                        display_off = False
+
+        time.sleep(0.5)

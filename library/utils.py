@@ -62,7 +62,8 @@ def show_messagebox(message, title="", delay=3000):
 
         root.resizable(False, False)
         root.attributes('-topmost', True)
-        root.attributes("-toolwindow", True)
+        if platform.system() == "Windows":
+            root.attributes("-toolwindow", True)
 
         label = tk.Label(root, text=message, anchor="w")
         label.grid(row=1, column=0, padx=5, pady=10, sticky="w")
@@ -333,8 +334,33 @@ def WindowToast(title, message, icon=None):
         return close
     else:
         return None
+
+# Try to import pynput for input monitoring
+# If it fails (e.g., when running as systemd service), create stub classes
+PYNPUT_AVAILABLE = False
+try:
+    from pynput import mouse, keyboard
+    PYNPUT_AVAILABLE = True
+except Exception:
+    # Create dummy classes if pynput is not available
+    class mouse:
+        class Listener:
+            def __init__(self, **kwargs):
+                self.daemon = False
+            def start(self):
+                pass
+            def stop(self):
+                pass
     
-from pynput import mouse, keyboard
+    class keyboard:
+        class Listener:
+            def __init__(self, **kwargs):
+                self.daemon = False
+            def start(self):
+                pass
+            def stop(self):
+                pass
+
 class InputMonitor:
     """
     A class to monitor keyboard and mouse activities with automatic resource cleanup.

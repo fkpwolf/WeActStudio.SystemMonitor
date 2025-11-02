@@ -4,11 +4,11 @@ config:
   # Use AUTO for COM port auto-discovery (may not work on every setup)
   # COM_PORT: "/dev/ttyACM0"
   # COM_PORT: "COM3"
-  COM_PORT: AUTO
+  COM_PORT: /dev/ttyACM0
 
   # Theme to use (located in res/themes)
   # Use the name of the folder as value
-  THEME: 3.5inchTheme2
+  THEME: Example_0.96Inch_Clock
 
   # Hardware sensors reading
   # Choose the appropriate method for reading your hardware sensors:
@@ -16,7 +16,7 @@ config:
   # - LHM            use LibreHardwareMonitor library to read hardware sensors (Windows only - NEEDS ADMIN RIGHTS)
   # - STUB / STATIC  use random/static data instead of real hardware sensors
   # - AUTO           use the best method based on your OS: Windows OS will use LHM, other OS will use Python libraries
-  HW_SENSORS: LHM
+  HW_SENSORS: AUTO
 
   # Network interfaces
   # Linux/MacOS interfaces are named "eth0", "wlan0", "wlp1s0", "enp2s0"...
@@ -49,8 +49,8 @@ config:
 
   # Workspace Settings
   # Themes and fonts directories are relative to the config.yaml file
-  THEMES_DIR: res\themes
-  FONTS_DIR: res\fonts
+  THEMES_DIR: res/themes
+  FONTS_DIR: res/fonts
 
 display:
   # Display revision:
@@ -59,7 +59,7 @@ display:
   # - SIMU_320x480  for 320x480 simulated LCD
   # - SIMU_480x800  for 480x800 simulated LCD
   # - SIMU_80x160  for 80x160 simulated LCD
-  REVISION: A_320x480
+  REVISION: B_80x160
 
   # Display Brightness
   # Set this as the desired %, 0 being completely dark and 100 being max brightness
